@@ -1047,6 +1047,7 @@ for i,line in enumerate(nout_lines):
                 nout_lines[i] = '      ERROR  "review stray cmp (insert SET_X_FROM_C)"\n'+nout_lines[i]
 
         prev_fp = fp
+
 # post-processing
 
 # the generator assumed that rol, ror... a lot of operations can work directly on non-data registers
@@ -1316,7 +1317,7 @@ if True:
 \tGET_ADDRESS\t\\address
 \tmove.b\t({AW}),{W}
 \tSET_Z_FLAG     | set Z flag, as subx doesn't set it
-\tscbd\t{W},{A}
+\tsbcd\t{W},{A}
 \tINVERT_XC_FLAGS
 \t.endm
 \t

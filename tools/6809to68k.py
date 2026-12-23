@@ -14,7 +14,8 @@
 # - Roc'NRope
 # - Super Pacman (unreleased)
 # - Rolling Thunder
-# - Pacland
+# - Pacland (unreleased)
+# - Crime Fighters
 
 # you'll have to implement the macro GET_ADDRESS_FUNC to return pointer on memory layout
 # to replace lea/move/... in memory
@@ -564,6 +565,28 @@ def f_asr(args,comment):
 def f_asl(args,comment):
     return generic_shift_op("asl","",args,comment)
 
+def f_dbjnz(args,comment):
+    # special KONAMI dbf-like instruction (CrimeFighters)
+    # 68000 implementation may destroy flags, we cannot use dbf
+    # because 1) word size, 2) stops after 0
+    out = f"\tsubq.b\t#1,{registers['b']}{comment}\n" #\tjne\t{label}{comment}"
+    out += f_bcond("ne",args,comment)
+    return out
+
+def f_div(args,comment):
+    # special KONAMI barely document division instruction (CrimeFighters)
+    divided = args[0]
+    divisor = args[1]
+    # DIV  X,B => X => X//B, B = X % B
+    # I don't know how flags behave ATM, there's no documentation about this
+    # ATM only register arguments, I suppose only that is supported so it can
+    # put result and remainder in those registers
+
+    out = f"\tDIV\t{divided},{divisor}{comment}"
+    if divisor == registers['b']:
+        out += "\n\tMAKE_D"
+    return out
+
 ##def f_lsr(args,comment):
 ##    return generic_indexed_to("lsr","",args,comment)
 
@@ -750,6 +773,7 @@ def f_puls(args,comment):
 
     return rval
 
+
 def f_ldd(args,comment):
     src = args[0]
     if src.startswith("#"):
@@ -812,6 +836,15 @@ def f_leau(args,comment):
 def f_leas(args,comment):
     return f'\tERROR\t"review S set from register"\n' + generic_lea('s',args,comment)
 
+def f_bmove(args,comment):  # KONAMI-1 extension
+    # seems to be dst1 += src; dst2 += src; src = 0;
+    dst1 = args[0]
+    dst2 = args[1]
+    src = args[2]
+
+    out = "\tBMOVE\t{dst1},{dst2},{src}{comment}"
+    return out
+
 def f_ldy(args,comment):
     return generic_load('y',args,comment, word=True)
 
@@ -853,7 +886,23 @@ def f_tfr(args,comment):
 def f_clr(args,comment):
     return generic_store('#0',args,comment)
 
+def f_setln(args,comment):  # SETLINE: bank switching
+    src = args[0]
+    out = ""
+    # supporting only what I see in rare games that use it
+    # 1: immediate
+    dw = registers["dwork1"]
+    if src.startswith("#"):
+        out = f"\tmove.b\t{src},{dw}{comment}\n"
+    elif src.startswith("<"):
+        # zero page
+        out = f"\tOP_R_ON_DP_ADDRESS    move,{src[1:]},{dw}{comment}\n"
+    out += f"\tSETLINE   {dw}{comment}"
 
+    return out
+# KONAMI-1 extension
+f_pulls = f_puls
+f_pushs = f_pshs
 
 def generic_lea(dest,args,comment):
 
@@ -2144,6 +2193,10 @@ if True:
 \t.error\t"\\arg"     | comment out or replace by ".warning" to disable errors
 \t.endm
 
+\t.macro\tSETLINE\targ
+\t{out_comment} KONAMI-1 only: bank switch
+\t.endm
+
 \t.macro\tVIDEO_BYTE_DIRTY
 \t{out_comment} called when a byte write was done in {AW}
 \t.endm
@@ -2161,6 +2214,12 @@ if True:
 
 \t.macro\tGET_ADDRESS_FUNC
 \tjbsr\tget_address
+\t.endm
+
+\t.macro\tBMOVE\ta,b,c
+\tadd.w\t\\c,\\a
+\tadd.w\t\\c,\\b
+\tmoveq\t#0,\\c
 \t.endm
 
 \t.macro\tABX
@@ -2344,7 +2403,7 @@ out\\@:
     move.b   \\ab,{DW}  | mask 8 bits
     CHECK_MAX    {DW},\\nb_cases
     * original register is not changed (could cause issues)
-    add.w    d6,d6    | *2 (16 -> 32 bits)
+    add.w    {DW},{DW}    | *2 (16 -> 32 bits)
     move.l    (\\reg,{DW}.w),\\reg
     \inst    (\\reg)
     .endm
@@ -2401,6 +2460,21 @@ out\\@:
 * same for 68000 and 68020+
 \t.macro POP_SR
 \tmove.w\t(sp)+,ccr
+\t.endm
+
+\t.macro\tDIV\tdivided,divisor
+\tand.w\t#0xff,\\divisor
+\tjne\tnz\\@
+\tHANDLE_ZERO_DIV
+nz\\@:
+\tdivu.w\t\\divisor,\\divided
+\tswap\t\\divided
+\tmove.b\t\\divided,\\divisor
+\tswap\t\\divided
+\t.endm
+
+\t.macro\tHANDLE_ZERO_DIV
+\tILLEGAL   | TODO: handle it with a clean error or recovery
 \t.endm
 
     .macro    MOVE_W_TO_REG    src,dest
@@ -2666,6 +2740,7 @@ multiply_ab:
 \tror.w\t#8,{B}
 \trts
 """)
+
 
 buffer = f"""\t.include "{cli_args.include_output}"
 
