@@ -842,7 +842,7 @@ def f_bmove(args,comment):  # KONAMI-1 extension
     dst2 = args[1]
     src = args[2]
 
-    out = "\tBMOVE\t{dst1},{dst2},{src}{comment}"
+    out = f"\tBMOVE\t{dst1},{dst2},{src}{comment}"
     return out
 
 def f_ldy(args,comment):
@@ -957,7 +957,8 @@ def generic_lea(dest,args,comment):
 
     if first_arg and not is_register_value(first_arg):
         quick = "q" if can_be_quick(first_arg) else ""
-        first_arg = f'#{first_arg}'
+        if not first_arg.startswith("#"):
+            first_arg = f'#{first_arg}'
 
     # watch out for pre/post incrementation of second parameter
     second_arg = args[1]
@@ -1192,7 +1193,8 @@ def generic_indexed_to(inst,src,args,comment,word=False):
                     arg = registers['b']
                 else:
                     arg = registers[arg]
-
+            else:
+                arg = arg.strip("#") # KONAMI-1 disassembly
             rval += f"\tGET_REG_ADDRESS{fromreg}\t{arg},{sa}{comment}\n"
 
 
@@ -1205,9 +1207,14 @@ def generic_indexed_to(inst,src,args,comment,word=False):
         if arg.startswith(OPENING_BRACKET):
             # indirect
             arg = arg.strip(BRACKETS)
+            if arg.startswith("<"):
+                out = f"\tGET_INDIRECT_DP_ADDRESS\t{arg[1:]}{comment}\n"
+            else:
+                out = f"\tGET_INDIRECT_ADDRESS\t{arg}{comment}\n"
 
-            return f"""\tGET_INDIRECT_ADDRESS\t{arg}{comment}
-\t{inst}\t{regsrc}({registers['awork1']}){continuation_comment}"""
+            out += f"\t{inst}\t{regsrc}({registers['awork1']}){continuation_comment}"
+            return out
+
     elif arg[0] == '[':
         index_reg = args[1]
         increment = index_reg.count("+")
@@ -1298,7 +1305,7 @@ def generic_indexed_from(inst,dest,args,comment,word=False):
                 else:
                     arg = registers[arg]
 
-
+            arg = arg.strip('#')
             rval += f"\tGET_REG_ADDRESS{fromreg}\t{arg},{index_reg}{comment}"
             if inst:
                 rval  = rval.rstrip()+compose_instruction(inst,regdst)
@@ -1329,7 +1336,12 @@ def generic_indexed_from(inst,dest,args,comment,word=False):
                     if inst:
                         out += f"\n\t{inst}\t({registers['awork1']}),{regdst}{continuation_comment}"
             else:
-                out = f"\tGET_INDIRECT_ADDRESS\t{arg}{comment}"
+                if arg.startswith("<"):
+                    # DP (seen in KONAMI-1)
+                    arg = arg.strip("<")
+                    out = f"\tGET_INDIRECT_DP_ADDRESS\t{arg}{comment}"
+                else:
+                    out = f"\tGET_INDIRECT_ADDRESS\t{arg}{comment}"
                 if inst:
                     out += f"\n\t{inst}\t({registers['awork1']}),{regdst}{continuation_comment}"
             return out
@@ -1720,6 +1732,9 @@ for i,(l,is_inst,address) in enumerate(lines):
         # helps preserving original blank lines and differentiate them from generated
         # multiple blank lines that are more difficult not to generate :)
         out = "<blank>"
+
+    # fix for negative hex, a bit brutal
+    out = out.replace("0x-","-0x")
 
     out_lines.append(out+"\n")
 
@@ -2217,9 +2232,19 @@ if True:
 \t.endm
 
 \t.macro\tBMOVE\ta,b,c
+\ttst.w\t\\c
+\tjeq\tend\\@
+\tsubq.w\t#1,\\c
+\tGET_REG_ADDRESS\t0,\\a
+\tmove.l\ta0,a1
+\tGET_REG_ADDRESS\t0,\\b
 \tadd.w\t\\c,\\a
 \tadd.w\t\\c,\\b
+mov\\@:
+\tmove.b\t(a0)+,(a1)+
+\tdbf\t\\c,mov\\@
 \tmoveq\t#0,\\c
+end\\@:
 \t.endm
 
 \t.macro\tABX
@@ -2471,6 +2496,7 @@ nz\\@:
 \tswap\t\\divided
 \tmove.b\t\\divided,\\divisor
 \tswap\t\\divided
+\ttst.w\t\\divided
 \t.endm
 
 \t.macro\tHANDLE_ZERO_DIV
@@ -2604,6 +2630,12 @@ nz\\@:
 \tmove.l\t\\reg,{AW}
 \tlea\t({AW},\\reg2\\().l),{AW}
 \tGET_{unchecked}ADDRESS_FUNC
+\t.endm
+
+\t.macro\tGET_INDIRECT_DP_ADDRESS\toffset
+\tGET_DP_ADDRESS\t\\offset
+\tREAD_BE_WORD\ta0
+\tGET_ADDRESS_FUNC
 \t.endm
 
 \t.macro GET_{unchecked}ADDRESS\toffset
