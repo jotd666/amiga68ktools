@@ -752,7 +752,7 @@ def f_puls(args,comment):
     move_params,inst,return_afterwards,dp_handled,must_make_d,_,cc_move = decode_movem(args)
     rval = ""
     if dp_handled:
-        rval += f"\tmove.l\t(sp)+,{registers['dp_base']}\n\tSTORE_DP_IN_MEMORY\n"   # restore DP
+        rval += f"\tmove.l\t(sp)+,{registers['dp_base']}\n\tSTORE_DP_IN_MEMORY{comment}\n\tERROR\t\"review restore DP from stack\"\n"   # restore DP
 
     if move_params:
         rval += f"\tmovem.l\t(sp)+,{move_params}{comment}"  # always movem to preserve flags by default

@@ -4,6 +4,7 @@ import argparse,pathlib
 parser = argparse.ArgumentParser()
 parser.add_argument("file", help="asm error log")
 parser.add_argument("--debug-script", help="MAME disassembly", type=pathlib.Path)
+parser.add_argument("-r","--raw", help="raw data", action="store_true")
 
 hexre = re.compile("\w+_([a-f0-9]{4})")
 args = parser.parse_args()
@@ -14,9 +15,12 @@ r2 = re.compile(".*undefined reference to `(\w)'")
 s = set()
 with open(args.file) as f:
     for line in f:
-        m = r.match(line) or r2.match(line)
-        if m:
-            s.add(m.group(1) or m.group(2))
+        if args.raw:
+            s.add(line.strip())
+        else:
+            m = r.match(line) or r2.match(line)
+            if m:
+                s.add(m.group(1) or m.group(2))
 
 for i in sorted(s):
     print(i)
